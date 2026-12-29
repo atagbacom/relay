@@ -308,6 +308,13 @@ Chaque entrée suit le même schéma : **constat**, **cause**, **solution**, **l
 
 **Complément : le message qui attend une action.** A écrit à B éteint ; B se rallume, rien n'arrive, jusqu'à ce que B écrive à A ou qu'un scan de QR ait lieu. Cause : en rallumant le Bluetooth, B change d'adresse, et A ne le reconnaissait qu'en lisant son identifiant dans la réponse au scan, que certains téléphones remontent rarement. Un paquet reçu directement de B ne servait pas à constater son retour. Désormais, tout paquet arrivé directement de son expéditeur (nombre de sauts intact) prouve qu'il est là, donne sa nouvelle adresse et relance aussitôt ce qui l'attend.
 
+### 21. Lecture des QR sans ML Kit
+
+- **Constat.** La lecture des codes QR passait par ML Kit, composant propriétaire de Google qui dépend de ses services : douteux dans une application AGPL, et bloquant pour une distribution hors Google Play.
+- **Solution.** Lecture par ZXing (Apache 2.0, déjà utilisé pour générer les codes) sur le plan de luminance de la caméra ; 4 tests (code lu, lignes avec bourrage, code tourné, image vide).
+
+> **Leçon.** Vérifier la licence de chaque dépendance au moment de l'ajouter coûte une minute ; la remplacer après coup coûte une PR.
+
 ### 22. Version signée et publication
 
 - **Besoin.** Le bouton « Télécharger » de la landing page doit proposer une vraie version : signée avec une clé de production, allégée, installable par-dessus la précédente.
