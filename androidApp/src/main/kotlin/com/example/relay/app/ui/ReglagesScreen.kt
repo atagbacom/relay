@@ -239,7 +239,7 @@ fun ReglagesScreen(
                     .padding(vertical = 6.dp)
             )
             Text(
-                "Composants : libsignal (AGPLv3), IBM Plex (SIL OFL 1.1), ZXing (Apache 2.0), ML Kit de Google (lecture des codes QR), AndroidX et Jetpack Compose (Apache 2.0).",
+                "Composants : libsignal (AGPLv3), IBM Plex (SIL OFL 1.1), ZXing (Apache 2.0), AndroidX et Jetpack Compose (Apache 2.0).",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
