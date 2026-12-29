@@ -20,6 +20,11 @@ class Reglages(context: Context) {
         get() = prefs.getString("mode_batterie", "AUTO") ?: "AUTO"
         set(v) = prefs.edit().putString("mode_batterie", v).apply()
 
+    /** Passer aussi par le réseau Wi-Fi local (expérimental, éteint au départ). */
+    var wifiLocal: Boolean
+        get() = prefs.getBoolean("wifi_local", false)
+        set(v) = prefs.edit().putBoolean("wifi_local", v).apply()
+
     /** Chercher les mises à jour sur internet quand il y en a (github.com voit l'adresse IP). */
     var majEnLigne: Boolean
         get() = prefs.getBoolean("maj_en_ligne", true)

@@ -117,6 +117,20 @@ fun ReglagesScreen(
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.padding(top = 10.dp).fillMaxWidth().height(48.dp)
             ) { Text("Diagnostic détaillé") }
+            var wifiLocal by remember { mutableStateOf(com.relay.app.Reglages(contexte).wifiLocal) }
+            Row(
+                Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Wi-Fi local (expérimental)", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "Passe aussi par le Wi-Fi auquel ce téléphone est relié, ou qu'il partage, même sans internet. Les autres appareils de ce réseau peuvent voir votre identifiant Relay, pas vos messages.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(checked = wifiLocal, onCheckedChange = { wifiLocal = it; viewModel.choisirWifiLocal(it) })
+            }
         }
 
         Bloc("Batterie") {

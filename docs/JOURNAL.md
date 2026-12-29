@@ -371,6 +371,18 @@ Chaque entrée suit le même schéma : **constat**, **cause**, **solution**, **l
 
 > **Leçon.** Dans un réseau où chacun relaie pour les autres, chaque relais est un gardien : vérifier tard, c'est laisser l'abus voyager.
 
+### 27. Le Wi-Fi local comme second chemin
+
+- **Constat.** Le Bluetooth porte à une dizaine de mètres et reste lent. Or un routeur sans internet, ou le partage de connexion d'un téléphone, relie des appareils sur plusieurs dizaines de mètres.
+- **Solution** (expérimentale, éteinte au départ, dans Réglages > Réseau).
+  - les téléphones du même Wi-Fi se trouvent par une balise toutes les 10 s et s'échangent les mêmes paquets, chiffrés et signés, par le même routeur ;
+  - chaque voisin peut avoir une adresse Bluetooth et une adresse Wi-Fi, chacune avec sa fraîcheur ; le Wi-Fi est préféré, un envoi raté repart aussitôt en Bluetooth et le Wi-Fi est mis en pause une minute ;
+  - connexions acceptées seulement depuis le réseau local, taille bornée, huit réceptions à la fois ;
+  - Relay n'allume ni ne rejoint aucun Wi-Fi : Android réserve ce geste à l'utilisateur.
+- **Limites connues.** Pas encore essayé sur de vrais téléphones. Un réseau d'invités peut isoler les appareils entre eux. Écran éteint, certains téléphones endorment le Wi-Fi. La balise montre l'identifiant Relay aux appareils du même réseau, comme l'annonce Bluetooth à ceux d'alentour.
+
+> **Leçon.** Séparer « à qui » de « par où » permet d'ajouter un chemin sans toucher au chiffrement ni au routage.
+
 ---
 
 ## Points ouverts

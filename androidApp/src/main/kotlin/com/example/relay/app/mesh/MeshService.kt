@@ -59,6 +59,7 @@ class MeshService : Service() {
     private lateinit var advertiser: BleAdvertiser
     private lateinit var scanner: BleScanner
     private lateinit var gattServer: BleGattServer
+    private lateinit var wifi: TransportWifi
     private lateinit var router: MeshRouter
     private lateinit var gossip: PreKeyGossip
     private lateinit var deferred: DeferredSession
@@ -146,17 +147,26 @@ class MeshService : Service() {
             scanner = BleScanner(this@MeshService)
             gattServer = BleGattServer(this@MeshService)
             appliquerModeBatterie()
+            wifi = TransportWifi(this@MeshService, localShortId, scope)
+            EtatMesh.choixWifiLocal.value = com.relay.app.Reglages(this@MeshService).wifiLocal
 
 
             setupRouter()
             setupScanner()
             setupGattServer()
+            setupWifi()
 
             pret.complete(Unit)
             // Messages restés sans paquet (session absente à l'envoi, migration de
             // la base) : rechiffrés dès le démarrage quand une session existe
             scope.launch { repo.contactsAvecNonRemis().forEach { envoyerEnAttente(it) } }
             lancerFileBle()
+            lancerFileWifi()
+            scope.launch {
+                EtatMesh.choixWifiLocal.collect { voulu ->
+                    if (voulu) wifi.demarrer() else { wifi.arreter(); nodeTracker.oublierWifi() }
+                }
+            }
             scope.launch {
                 var tour = 0
                 while (isActive) {
@@ -211,7 +221,10 @@ class MeshService : Service() {
      * Un seul envoi GATT à la fois : deux connexions simultanées vers le même
      * téléphone se gênaient, et le premier de deux messages rapides se perdait.
      */
-    private class EnvoiBle(val adresse: String, val octets: ByteArray, val cle: String, val apresSucces: (() -> Unit)?)
+    private class EnvoiBle(
+        val adresse: String, val octets: ByteArray, val id: String, val cle: String,
+        val prioritaire: Boolean, val apresSucces: (() -> Unit)?,
+    )
 
     private val fileBle = kotlinx.coroutines.channels.Channel<EnvoiBle>(capacity = kotlinx.coroutines.channels.Channel.UNLIMITED)
 
@@ -220,6 +233,10 @@ class MeshService : Service() {
      * Sur un réseau encombré, une alerte n'attend pas derrière des messages ordinaires.
      */
     private val filePrioritaire = kotlinx.coroutines.channels.Channel<EnvoiBle>(capacity = kotlinx.coroutines.channels.Channel.UNLIMITED)
+
+    /** Envois par le Wi-Fi local : à part, un envoi Bluetooth lent ne les retient pas. */
+    private val fileWifi = kotlinx.coroutines.channels.Channel<EnvoiBle>(capacity = kotlinx.coroutines.channels.Channel.UNLIMITED)
+    private val fileWifiPrioritaire = kotlinx.coroutines.channels.Channel<EnvoiBle>(capacity = kotlinx.coroutines.channels.Channel.UNLIMITED)
 
     /** Identifiants de nos alertes : prioritaires à chaque renvoi. */
     private val idsPrioritaires = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
@@ -240,7 +257,38 @@ class MeshService : Service() {
     ) {
         val cle = "$adresse|$id"
         if (!enFile.add(cle)) return
-        (if (prioritaire) filePrioritaire else fileBle).trySend(EnvoiBle(adresse, octets, cle, apresSucces))
+        val file = when {
+            ProtocoleWifi.estWifi(adresse) -> if (prioritaire) fileWifiPrioritaire else fileWifi
+            else -> if (prioritaire) filePrioritaire else fileBle
+        }
+        file.trySend(EnvoiBle(adresse, octets, id, cle, prioritaire, apresSucces))
+    }
+
+    /** Un envoi Wi-Fi raté repart aussitôt en Bluetooth si le pair y est à portée. */
+    private fun lancerFileWifi() = scope.launch {
+        while (isActive) {
+            val envoi = fileWifiPrioritaire.tryReceive().getOrNull()
+                ?: kotlinx.coroutines.selects.select {
+                    fileWifiPrioritaire.onReceive { it }
+                    fileWifi.onReceive { it }
+                }
+            val echecRecent = echecs[envoi.adresse]?.let { System.currentTimeMillis() - it < 15_000 } == true
+            val ok = !echecRecent && wifi.envoyer(envoi.adresse, envoi.octets)
+            enFile.remove(envoi.cle)
+            if (ok) {
+                echecs.remove(envoi.adresse)
+                envoi.apresSucces?.invoke()
+            } else {
+                if (!echecRecent) {
+                    echecs[envoi.adresse] = System.currentTimeMillis()
+                    val qui = nodeTracker.shortIdDe(envoi.adresse) ?: envoi.adresse
+                    EtatMesh.noter("Envoi Wi-Fi vers $qui échoué : retour au Bluetooth")
+                }
+                nodeTracker.suspendreWifi(envoi.adresse)?.let {
+                    mettreEnFile(it, envoi.octets, envoi.id, envoi.prioritaire, envoi.apresSucces)
+                }
+            }
+        }
     }
 
     private fun lancerFileBle() = scope.launch {
@@ -487,6 +535,19 @@ class MeshService : Service() {
                     rencontre(packet.senderId, adresse)
                 }
                 router.handle(packet)
+            }
+        }
+    }
+
+    /** Le Wi-Fi local rejoint le même routeur que le Bluetooth : mêmes paquets, mêmes contrôles. */
+    private fun setupWifi() {
+        wifi.onPaquet = { octets ->
+            scope.launch { deserializePacket(octets)?.let { router.handle(it) } }
+        }
+        wifi.onPair = { shortId, adresse ->
+            if (nodeTracker.vuWifi(shortId, adresse)) {
+                EtatMesh.noter("Appareil Relay trouvé en Wi-Fi local : $shortId")
+                rencontre(shortId, adresse)
             }
         }
     }
@@ -863,9 +924,10 @@ class MeshService : Service() {
         val bytes = serializePacket(packet) ?: return
         val destinataire = packet.recipientId
         val prioritaire = packet.type == PacketType.ACK || packet.type == PacketType.VERIFICATION || packet.id in idsPrioritaires
+        val chezLui = destinataire != null && nodeTracker.shortIdDe(address) == destinataire
         mettreEnFile(address, bytes, packet.id, prioritaire) {
             // Écrit chez son destinataire lui-même : la copie gardée ne sert plus
-            if (destinataire != null && nodeTracker.getMacAddress(destinataire) == address) router.livre(packet.id)
+            if (chezLui) router.livre(packet.id)
         }
     }
 
@@ -961,6 +1023,7 @@ class MeshService : Service() {
         if (::advertiser.isInitialized) advertiser.stop()
         if (::scanner.isInitialized) scanner.stop()
         if (::gattServer.isInitialized) gattServer.stop()
+        if (::wifi.isInitialized) wifi.arreter()
         scope.cancel()
     }
 

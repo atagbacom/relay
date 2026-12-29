@@ -34,6 +34,10 @@ object EtatMesh {
     val serveur = MutableStateFlow("pas démarré")
     val identifiant = MutableStateFlow("")
 
+    /** Transport Wi-Fi local : état affiché au diagnostic, et choix de l'utilisateur. */
+    val wifiLocal = MutableStateFlow("arrêté")
+    val choixWifiLocal = MutableStateFlow(false)
+
     /** Un appareil croisé a une version de Relay plus récente que la nôtre. */
     data class VersionVue(val code: Long, val nom: String, val chez: String)
     val versionPlusRecente = MutableStateFlow<VersionVue?>(null)

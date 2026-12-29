@@ -31,6 +31,7 @@ Les relais transportent un contenu illisible. Ils voient seulement l'identifiant
 - Découverte des téléphones Relay alentour, affichée sur un radar (distance indicative d'après la force du signal).
 - Indication par contact : « à portée directe » ou « hors de portée », avec ce qui arrive au message.
 - Clés de chiffrement diffusées chaque minute et transmises par les relais : on peut écrire à quelqu'un qu'on n'a jamais croisé directement.
+- Wi-Fi local, expérimental et éteint au départ : passe aussi par un routeur ou un partage de connexion, même sans internet, avec retour automatique au Bluetooth.
 - Téléphone revenu (Bluetooth coupé puis rallumé, nouvelle adresse) reconnu dès son premier paquet.
 
 ### Confiance

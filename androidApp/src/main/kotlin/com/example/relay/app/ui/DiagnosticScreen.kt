@@ -43,6 +43,7 @@ fun DiagnosticScreen(viewModel: MainViewModel, onBack: () -> Unit) {
     val serveur by EtatMesh.serveur.collectAsState()
     val recues by EtatMesh.annoncesRecues.collectAsState()
     val pairs by EtatMesh.pairs.collectAsState()
+    val wifiLocal by EtatMesh.wifiLocal.collectAsState()
     val journal by EtatMesh.journal.collectAsState()
     var maintenant by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(1000); maintenant = System.currentTimeMillis() } }
@@ -71,7 +72,7 @@ fun DiagnosticScreen(viewModel: MainViewModel, onBack: () -> Unit) {
         appendLine("Relay — diagnostic réseau")
         appendLine("Appareil : ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
         appendLine("Identifiant (QR) : $identifiantQr · (service) : $identifiantService")
-        appendLine("Bluetooth : ${bluetooth ?: "inconnu"} · annonce : $annonce · scan : $scan · serveur : $serveur")
+        appendLine("Bluetooth : ${bluetooth ?: "inconnu"} · annonce : $annonce · scan : $scan · serveur : $serveur · Wi-Fi local : $wifiLocal")
         appendLine("Annonces Relay reçues : $recues · appareils vus : ${pairs.size} · localisation : ${if (localisationActivee) "activée" else "désactivée"}")
         autorisations.forEach { (n, ok) -> appendLine("Autorisation $n : ${if (ok) "accordée" else "REFUSÉE"}") }
         appendLine()
@@ -108,6 +109,8 @@ fun DiagnosticScreen(viewModel: MainViewModel, onBack: () -> Unit) {
             Etat("Scan (voir les autres)", scan, scan == "actif")
             Etat("Serveur (recevoir des messages)", serveur, serveur == "actif")
             Etat("Annonces Relay reçues", recues.toString(), recues > 0)
+            // Éteint par choix : ce n'est pas un défaut
+            Etat("Wi-Fi local", wifiLocal, wifiLocal == "actif" || wifiLocal == "arrêté")
             Etat("Localisation du téléphone", if (localisationActivee) "activée" else "désactivée", localisationActivee)
             if (!localisationActivee) {
                 Text(
@@ -147,7 +150,7 @@ fun DiagnosticScreen(viewModel: MainViewModel, onBack: () -> Unit) {
                 )
             }
             pairs.forEach { p ->
-                Ligne(p.shortId, "${p.rssi} dBm · vu il y a ${((maintenant - p.vuA) / 1000).coerceAtLeast(0)} s", mono = true)
+                Ligne(p.shortId, "${if (com.relay.app.mesh.ProtocoleWifi.estWifi(p.adresse)) "Wi-Fi local" else "${p.rssi} dBm"} · vu il y a ${((maintenant - p.vuA) / 1000).coerceAtLeast(0)} s", mono = true)
             }
         }
 
