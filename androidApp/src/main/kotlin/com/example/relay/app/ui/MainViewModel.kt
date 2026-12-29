@@ -59,6 +59,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val batteryMode: StateFlow<String> = EtatMesh.modeBatterie
     val choixBatterie: StateFlow<String> = EtatMesh.choixBatterie
 
+    fun choisirWifiLocal(actif: Boolean) {
+        reglages.wifiLocal = actif
+        EtatMesh.choixWifiLocal.value = actif
+    }
+
     fun choisirBatterie(choix: String) {
         reglages.modeBatterie = choix
         EtatMesh.choixBatterie.value = choix
