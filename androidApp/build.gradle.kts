@@ -59,6 +59,14 @@ dependencies {
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
 }
 
+// Version de la base Room, lue dans le code pour n'être écrite qu'à un endroit
+val versionBase: Int = providers.fileContents(
+    layout.projectDirectory.file("src/main/kotlin/com/example/relay/app/storage/RelayDatabase.kt")
+).asText.get().let { source ->
+    Regex("""@Database\([^)]*?\bversion\s*=\s*(\d+)""").find(source)?.groupValues?.get(1)?.toInt()
+        ?: error("Version de la base introuvable dans RelayDatabase.kt")
+}
+
 android {
     namespace = "com.example.relay"
     compileSdk = libs.versions.android.compileSdk.get().toInt()
@@ -90,7 +98,9 @@ android {
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         // Donnés par la CI de publication à partir du tag (v0.3.0 → 0.3.0)
-        versionCode = (project.findProperty("relay.versionCode") as String?)?.toInt() ?: 1
+        // Sinon (APK de test), version de la base : Android refuse alors d'installer
+        // un APK qui ne saurait pas lire les données d'un APK plus récent
+        versionCode = (project.findProperty("relay.versionCode") as String?)?.toInt() ?: versionBase
         versionName = (project.findProperty("relay.version") as String?) ?: "0.0.0-dev"
     }
     packaging {
