@@ -7,8 +7,7 @@ Relay est distribué sous la licence **GNU Affero General Public License, versio
 | Composant | Rôle | Licence |
 |---|---|---|
 | libsignal (`org.signal:libsignal-android`) | Chiffrement de bout en bout, protocole Signal | AGPL-3.0 |
-| ZXing (`com.google.zxing:core`) | Génération des codes QR | Apache-2.0 |
-| ML Kit Barcode Scanning (`com.google.mlkit:barcode-scanning`) | Lecture des codes QR par la caméra | Conditions Google ML Kit (propriétaire), **à remplacer** |
+| ZXing (`com.google.zxing:core`) | Génération et lecture des codes QR | Apache-2.0 |
 | AndroidX CameraX | Aperçu de la caméra pour le scan | Apache-2.0 |
 | Jetpack Compose, Material 3, Activity, Lifecycle, Navigation | Interface | Apache-2.0 |
 | Room | Base de données locale | Apache-2.0 |
@@ -23,7 +22,3 @@ Relay est distribué sous la licence **GNU Affero General Public License, versio
 | JUnit 4 | EPL-1.0 |
 | kotlinx-coroutines-test | Apache-2.0 |
 | Gradle, Android Gradle Plugin, KSP | Apache-2.0 |
-
-## Point ouvert
-
-ML Kit est un composant propriétaire de Google embarqué dans une application AGPL, et il dépend des services Google. Il doit être remplacé par une lecture des codes QR avec ZXing, déjà présent, pour une distribution sans ambiguïté et hors Google Play (F-Droid, téléphones sans services Google).
