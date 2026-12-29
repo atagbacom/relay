@@ -12,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.*
@@ -30,10 +31,12 @@ class MainActivity : ComponentActivity() {
 
     /** Conversation à ouvrir, demandée par une notification. */
     private val contactAOuvrir = mutableStateOf<String?>(null)
+    private val urgence = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         contactAOuvrir.value = intent?.getStringExtra(Notifications.EXTRA_OUVRIR_CONTACT)
+        urgence.value = intent?.action == Notifications.ACTION_URGENCE
 
         enableEdgeToEdge()
         val fichierPlantage = RelayApplication.rapport(application)
@@ -46,7 +49,7 @@ class MainActivity : ComponentActivity() {
                     RapportPlantageScreen(r, onContinuer = { fichierPlantage.delete(); rapport = null })
                 } else {
                     PorteAutorisations(onPret = ::startMeshService) {
-                        RelayApp(viewModel, contactAOuvrir)
+                        RelayApp(viewModel, contactAOuvrir, urgence)
                     }
                 }
             }
@@ -56,6 +59,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         intent.getStringExtra(Notifications.EXTRA_OUVRIR_CONTACT)?.let { contactAOuvrir.value = it }
+        if (intent.action == Notifications.ACTION_URGENCE) urgence.value = true
     }
 
     private fun startMeshService() {
@@ -135,12 +139,21 @@ sealed class Screen {
     object Alerte : Screen()
     object Diagnostic : Screen()
     object Reglages : Screen()
+    object Urgence : Screen()
 }
 
 @Composable
-fun RelayApp(viewModel: MainViewModel, contactAOuvrir: MutableState<String?> = mutableStateOf(null)) {
-    var screen by remember { mutableStateOf<Screen>(Screen.Reseau) }
-    var onglet by remember { mutableStateOf(Onglet.RESEAU) }
+fun RelayApp(
+    viewModel: MainViewModel,
+    contactAOuvrir: MutableState<String?> = mutableStateOf(null),
+    urgence: MutableState<Boolean> = mutableStateOf(false),
+    /** Écran d'ouverture : l'accueil, sauf pour les captures de démonstration. */
+    ecranInitial: Screen = Screen.Reseau,
+) {
+    var screen by remember { mutableStateOf(ecranInitial) }
+    var onglet by remember {
+        mutableStateOf(if (ecranInitial is Screen.Messages || ecranInitial is Screen.Conversation) Onglet.MESSAGES else Onglet.RESEAU)
+    }
     var qrReturnContact by remember { mutableStateOf<String?>(null) }
 
     fun versOnglet(o: Onglet) {
@@ -168,12 +181,46 @@ fun RelayApp(viewModel: MainViewModel, contactAOuvrir: MutableState<String?> = m
         }
     }
 
+    // Mode urgence demandé par la notification ou le raccourci de l'icône
+    LaunchedEffect(urgence.value) {
+        if (urgence.value) {
+            screen = Screen.Urgence
+            urgence.value = false
+        }
+    }
+
     // Quelqu'un vient de scanner notre code : comparer les mots, où qu'on soit
     VerificationRecueDialogue(viewModel)
+    // Une seule fois : ne pas laisser l'économie de batterie couper le relais
+    ArrierePlanDialogue()
+
+    // Icônes de la barre d'état claires sur les écrans sombres (avant : heure et
+    // batterie sombres sur bleu nuit, illisibles), sombres sur les écrans clairs
+    val vue = androidx.compose.ui.platform.LocalView.current
+    val fondSombre = screen is Screen.Reseau || screen is Screen.Urgence || screen is Screen.Qr ||
+        screen is Screen.Alerte || androidx.compose.foundation.isSystemInDarkTheme()
+    if (!vue.isInEditMode) {
+        SideEffect {
+            (vue.context as? android.app.Activity)?.window?.let { fenetre ->
+                androidx.core.view.WindowCompat.getInsetsController(fenetre, vue).isAppearanceLightStatusBars = !fondSombre
+            }
+        }
+    }
 
     val avecBarre = screen is Screen.Reseau || screen is Screen.Messages
+    val bluetooth by com.relay.app.mesh.EtatMesh.bluetoothActif.collectAsState()
     Scaffold(
-        bottomBar = { if (avecBarre) BarreNavigation(onglet, ::versOnglet) },
+        bottomBar = {
+            androidx.compose.foundation.layout.Column {
+                // En bas pour ne pas recouvrir les en-têtes ; visible sur tous les écrans
+                if (bluetooth == false) {
+                    com.relay.app.ui.components.BandeauBluetooth(
+                        if (avecBarre) Modifier else Modifier.navigationBarsPadding()
+                    )
+                }
+                if (avecBarre) BarreNavigation(onglet, ::versOnglet)
+            }
+        },
         contentWindowInsets = WindowInsets(0, 0, 0, 0)
     ) { marges ->
         Box(Modifier.padding(marges)) {
@@ -216,12 +263,18 @@ fun RelayApp(viewModel: MainViewModel, contactAOuvrir: MutableState<String?> = m
                 is Screen.Fiche -> FicheContactScreen(
                     contactId = s.contactId,
                     viewModel = viewModel,
+                    onSupprime = { versOnglet(Onglet.MESSAGES) },
                     onBack = { screen = Screen.Conversation(s.contactId) },
                     onEcrire = { screen = Screen.Conversation(s.contactId) },
                     onVerifier = {
                         qrReturnContact = s.contactId
                         screen = Screen.Qr
                     }
+                )
+
+                is Screen.Urgence -> UrgenceScreen(
+                    viewModel = viewModel,
+                    onBack = { versOnglet(Onglet.RESEAU) }
                 )
 
                 is Screen.Alerte -> AlerteScreen(

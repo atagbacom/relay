@@ -34,6 +34,19 @@ object EtatMesh {
     val serveur = MutableStateFlow("pas démarré")
     val identifiant = MutableStateFlow("")
 
+    /** Un appareil croisé a une version de Relay plus récente que la nôtre. */
+    data class VersionVue(val code: Long, val nom: String, val chez: String)
+    val versionPlusRecente = MutableStateFlow<VersionVue?>(null)
+
+    /** Version publiée sur internet, plus récente que la nôtre. */
+    val majEnLigne = MutableStateFlow<com.relay.app.MiseAJourEnLigne.Disponible?>(null)
+
+    /** Batterie en pourcentage et mode appliqué (FULL, LOW, CRITICAL), lus directement par l'écran. */
+    val batterie = MutableStateFlow(100)
+    val modeBatterie = MutableStateFlow("FULL")
+    /** Choix de l'utilisateur (AUTO, ECONOMIE, ECONOMIE_MAX), suivi par le service. */
+    val choixBatterie = MutableStateFlow("AUTO")
+
     /** Quelqu'un vient de nous vérifier : l'interface demande de comparer les mots. */
     val verificationRecue = MutableStateFlow<com.relay.app.crypto.VerificationMutuelle.Recue?>(null)
 

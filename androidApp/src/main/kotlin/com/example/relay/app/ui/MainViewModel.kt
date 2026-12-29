@@ -36,6 +36,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         reglages.monNom = nom
         monNom.value = reglages.monNom
         regenererQr()
+        // Les contacts à portée l'apprennent tout de suite ; les autres à la prochaine rencontre
+        runCatching {
+            getApplication<Application>().startService(
+                Intent(getApplication(), MeshService::class.java).setAction(MeshService.ACTION_DIFFUSER_CLES)
+            )
+        }
     }
 
     /** Empreinte lisible de notre clé, à comparer à voix haute. */
@@ -49,12 +55,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val peers: StateFlow<List<String>> = EtatMesh.pairs
         .map { liste -> liste.map { it.shortId } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-    val batteryLevel = MutableStateFlow(100)
-    val batteryMode = MutableStateFlow("FULL")
+    val batteryLevel: StateFlow<Int> = EtatMesh.batterie
+    val batteryMode: StateFlow<String> = EtatMesh.modeBatterie
+    val choixBatterie: StateFlow<String> = EtatMesh.choixBatterie
 
-    val contacts: StateFlow<List<UiContact>> = repo.observeContacts()
-        .map { list -> list.map { it.toUiContact() } }
-        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+    fun choisirBatterie(choix: String) {
+        reglages.modeBatterie = choix
+        EtatMesh.choixBatterie.value = choix
+    }
+
+    /**
+     * Contacts avec l'aperçu de leur dernier message et leur joignabilité,
+     * les conversations les plus récentes en premier (avant : aperçu vide).
+     */
+    val contacts: StateFlow<List<UiContact>> = combine(
+        repo.observeContacts(), repo.observeDerniers(), EtatMesh.pairs
+    ) { liste, derniers, pairs ->
+        val parContact = derniers.associateBy { it.contactShortId }
+        val aPortee = pairs.map { it.shortId }.toSet()
+        liste
+            .map { c -> c.toUiContact(parContact[c.shortId], c.shortId in aPortee) }
+            .sortedByDescending { parContact[it.shortId]?.timestamp ?: 0L }
+    }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     private val _messages = MutableStateFlow<List<UiMessage>>(emptyList())
 
@@ -62,6 +84,33 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         return repo.observeConversation(contactId).map { entities ->
             entities.map { it.toUiMessage() }
         }
+    }
+
+    /**
+     * Un autre contact au même nom, connu avant celui-ci : probablement la même
+     * personne qui a réinstallé Relay ou changé de téléphone (nouvelle clé).
+     */
+    fun ancienAppareilPossible(contactId: String): Flow<RelayContact?> =
+        repo.observeContacts().map { liste ->
+            val c = liste.find { it.shortId == contactId } ?: return@map null
+            val nom = c.nomAffiche?.trim()?.lowercase() ?: return@map null
+            liste.filter { it.shortId != contactId && it.nomAffiche?.trim()?.lowercase() == nom && it.firstSeenAt < c.firstSeenAt }
+                .maxByOrNull { it.firstSeenAt }
+        }
+
+    /** Un autre contact déjà affiché sous ce nom (sans tenir compte des majuscules). */
+    suspend fun contactDuMemeNom(contactId: String, nom: String): RelayContact? {
+        val cherche = nom.trim().lowercase().ifEmpty { return null }
+        return repo.observeContacts().first()
+            .firstOrNull { it.shortId != contactId && it.nomAffiche?.trim()?.lowercase() == cherche }
+    }
+
+    fun regrouper(ancien: String, nouveau: String) {
+        viewModelScope.launch { repo.regrouper(ancien, nouveau) }
+    }
+
+    fun supprimerContact(contactId: String) {
+        viewModelScope.launch { repo.supprimerContact(contactId) }
     }
 
     fun getContact(contactId: String): Flow<RelayContact?> {
@@ -79,10 +128,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 MeshService.ACTION_PEER_COUNT_CHANGED -> {
                     peerCount.value = intent.getIntExtra("count", 0)
                 }
-                MeshService.ACTION_BATTERY_CHANGED -> {
-                    batteryLevel.value = intent.getIntExtra("level", 100)
-                    batteryMode.value = intent.getStringExtra("mode") ?: "FULL"
-                }
             }
         }
     }
@@ -99,7 +144,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val filter = IntentFilter().apply {
             addAction(MeshService.ACTION_MESSAGE_RECEIVED)
             addAction(MeshService.ACTION_PEER_COUNT_CHANGED)
-            addAction(MeshService.ACTION_BATTERY_CHANGED)
         }
         ContextCompat.registerReceiver(app, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
     }
@@ -200,25 +244,31 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val contact = existing?.copy(
                 publicKey = qrContact.publicKey,
                 trustLevel = TrustLevel.GREEN,
-                // un nom donné à la main reste prioritaire sur celui transmis
-                alias = existing.alias ?: nom
+                // le nom transmis ; un nom donné à la main (alias) reste prioritaire
+                nomAnnonce = nom ?: existing.nomAnnonce
             ) ?: RelayContact(
                 shortId = qrContact.shortId,
                 publicKey = qrContact.publicKey,
                 trustLevel = TrustLevel.GREEN,
-                alias = nom
+                nomAnnonce = nom
             )
             repo.saveContact(contact)
         }
     }
 
     // Conversions UI
-    private fun RelayContact.toUiContact() = UiContact(
+    private fun RelayContact.toUiContact(dernier: MessageEntity?, aPortee: Boolean) = UiContact(
         shortId = shortId,
         displayName = displayName,
         trustLevel = trustLevel.name,
-        lastMessage = null,
-        isOnline = false
+        lastMessage = dernier?.let {
+            when {
+                it.direction == "IN" -> it.plaintext
+                it.delivered -> "Vous : ${it.plaintext}"
+                else -> "En attente · ${it.plaintext}"
+            }
+        },
+        isOnline = aPortee
     )
 
     private fun MessageEntity.toUiMessage() = UiMessage(

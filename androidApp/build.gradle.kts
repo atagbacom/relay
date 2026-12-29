@@ -58,6 +58,14 @@ dependencies {
     implementation("androidx.camera:camera-view:1.4.2")
 }
 
+// Version de la base Room, lue dans le code pour n'être écrite qu'à un endroit
+val versionBase: Int = providers.fileContents(
+    layout.projectDirectory.file("src/main/kotlin/com/example/relay/app/storage/RelayDatabase.kt")
+).asText.get().let { source ->
+    Regex("""@Database\([^)]*?\bversion\s*=\s*(\d+)""").find(source)?.groupValues?.get(1)?.toInt()
+        ?: error("Version de la base introuvable dans RelayDatabase.kt")
+}
+
 android {
     namespace = "com.example.relay"
     compileSdk = libs.versions.android.compileSdk.get().toInt()
@@ -71,14 +79,28 @@ android {
             keyAlias = "androiddebugkey"
             keyPassword = "android"
         }
+        // Clé de production : fournie par la CI de publication (secrets GitHub),
+        // jamais présente dans le dépôt. Absente, la version réduite est signée
+        // avec la clé de débogage, pour être testée mais jamais publiée.
+        System.getenv("RELAY_KEYSTORE_FILE")?.takeIf { file(it).exists() }?.let { chemin ->
+            create("production") {
+                storeFile = file(chemin)
+                storePassword = System.getenv("RELAY_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("RELAY_KEY_ALIAS")
+                keyPassword = System.getenv("RELAY_KEY_PASSWORD")
+            }
+        }
     }
     defaultConfig {
         // Identifiant définitif : le changer après une distribution empêcherait les mises à jour
         applicationId = "com.atagba.relay"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 1
-        versionName = "1.0"
+        // Donnés par la CI de publication à partir du tag (v0.3.0 → 0.3.0)
+        // Sinon (APK de test), version de la base : Android refuse alors d'installer
+        // un APK qui ne saurait pas lire les données d'un APK plus récent
+        versionCode = (project.findProperty("relay.versionCode") as String?)?.toInt() ?: versionBase
+        versionName = (project.findProperty("relay.version") as String?) ?: "0.0.0-dev"
     }
     packaging {
         resources {
@@ -114,7 +136,11 @@ android {
     }
     buildTypes {
         getByName("release") {
-            isMinifyEnabled = false
+            // R8 : code et ressources inutilisés retirés, APK plus léger
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.findByName("production") ?: signingConfigs.getByName("debug")
         }
     }
     compileOptions {

@@ -265,6 +265,49 @@ Chaque entrée suit le même schéma : **constat**, **cause**, **solution**, **l
 
 > **Leçon.** Le nom affiché vient d'abord de celui qui regarde : on propose le nom annoncé, on ne l'impose pas.
 
+### 19. Régression : plus aucun message après la création du contact
+
+- **Constat.** Après les versions « un seul scan » et « réglages », plus aucun message ne passait entre deux téléphones, et la vérification n'arrivait pas non plus chez l'autre (d'où l'impression de devoir encore scanner deux fois).
+- **Causes trouvées** (sans téléphone sous la main, par lecture du code ; aucune n'apparaissait dans le diagnostic) :
+  - les clés de chiffrement n'étaient envoyées qu'une fois, à la toute première détection : si cet unique envoi Bluetooth échouait, aucune session ne s'ouvrait jamais ;
+  - sans session, le message était perdu sans trace : ni enregistré, ni signalé ;
+  - un envoi abandonné après délai laissait sa connexion Bluetooth ouverte, ce qui pouvait bloquer les suivants vers le même téléphone ;
+  - un paquet interrompu restait dans le tampon de réception et faisait jeter le paquet suivant ;
+  - un message déjà déchiffré avant un redémarrage n'était pas réacquitté : il restait « en attente » chez l'expéditeur.
+- **Solution.**
+  - clés renvoyées à chaque voisin toutes les minutes, et en retour dès qu'une session s'ouvre ;
+  - message toujours enregistré, mis en attente sans session, chiffré dès que les clés arrivent ;
+  - session renouvelée automatiquement si les messages restent sans accusé, avec les mêmes identifiants (pas de doublon) ;
+  - connexion fermée après délai, tampon de réception remis à zéro par un nouvel en-tête ou après 10 s ;
+  - toutes les erreurs de chiffrement, de déchiffrement et de clés écrites dans le journal du diagnostic.
+
+> **Leçon.** Une erreur qui ne va que dans les logs n'existe pas sur le terrain. Tout échec doit être visible là où l'utilisateur peut le lire.
+
+### 20. Essai à trois téléphones : le relais ne livrait pas un destinataire absent
+
+- **Constat** (essai réel à trois) : l'alerte passe, mais un message pour un destinataire absent au départ n'arrive jamais. Dès qu'un Bluetooth ou une application est coupé puis relancé, les messages arrivent en retard, dans le désordre, ou pas du tout. Le radar reste figé sur la première position.
+- **Causes.**
+  - le relais retirait sa copie dès le premier essai de livraison : un essai raté, et le message était perdu ; les renvois de l'expéditeur étaient ensuite ignorés comme doublons ;
+  - un appareil vu dans les 10 dernières minutes était considéré « à portée » : le relais tentait une livraison directe vers une adresse périmée, et c'était le seul essai ;
+  - les copies gardées n'existaient qu'en mémoire : couper l'application les effaçait ;
+  - un accusé de réception ne faisait pas jeter les autres copies du message ;
+  - chaque envoi vers un téléphone parti bloquait la file Bluetooth jusqu'à 20 s, et les messages suivants prenaient du retard ; la file pouvait aussi déborder et jeter des envois ;
+  - le message reçu était daté de son arrivée, pas de son écriture : des messages relayés ou renvoyés s'affichaient dans le désordre ;
+  - Android ralentit puis coupe un scan qui dure, et certains téléphones ne remontent plus les annonces répétées : la force du signal n'était plus mise à jour ;
+  - les clés d'un appareil ne voyageaient pas : sans les avoir croisé, on ne pouvait pas lui écrire.
+- **Solution.**
+  - le relais garde chaque copie en base jusqu'à la confirmation de livraison, l'accusé ou l'expiration (48 h), et la représente toutes les 20 s tant que le destinataire est à portée ;
+  - « à portée » veut dire vu il y a moins de 30 s ; un appareil revenu après 30 s d'absence est traité comme une nouvelle rencontre ;
+  - un accusé vu passer fait jeter la copie et bloque tout relais ultérieur du message ;
+  - file Bluetooth sans doublon, sans limite, et une adresse qui échoue est écartée 15 s ;
+  - message daté de son écriture ; scan relancé toutes les 5 minutes ;
+  - les relais retiennent les dernières clés de chaque appareil et les remettent à ceux qu'ils croisent ;
+  - 4 nouveaux tests du routeur.
+
+> **Leçon.** Dans un réseau qui se coupe, rien ne doit être lâché sur un seul essai : on garde jusqu'à la preuve de livraison.
+
+**Complément : le message qui attend une action.** A écrit à B éteint ; B se rallume, rien n'arrive, jusqu'à ce que B écrive à A ou qu'un scan de QR ait lieu. Cause : en rallumant le Bluetooth, B change d'adresse, et A ne le reconnaissait qu'en lisant son identifiant dans la réponse au scan, que certains téléphones remontent rarement. Un paquet reçu directement de B ne servait pas à constater son retour. Désormais, tout paquet arrivé directement de son expéditeur (nombre de sauts intact) prouve qu'il est là, donne sa nouvelle adresse et relance aussitôt ce qui l'attend.
+
 ### 21. Lecture des QR sans ML Kit
 
 - **Constat.** La lecture des codes QR passait par ML Kit, composant propriétaire de Google qui dépend de ses services : douteux dans une application AGPL, et bloquant pour une distribution hors Google Play.
@@ -272,13 +315,68 @@ Chaque entrée suit le même schéma : **constat**, **cause**, **solution**, **l
 
 > **Leçon.** Vérifier la licence de chaque dépendance au moment de l'ajouter coûte une minute ; la remplacer après coup coûte une PR.
 
+### 22. Version signée et publication
+
+- **Besoin.** Le bouton « Télécharger » de la landing page doit proposer une vraie version : signée avec une clé de production, allégée, installable par-dessus la précédente.
+- **Solution.**
+  - clé de production créée sur le poste du responsable, sauvegardée hors du PC, transmise à la CI uniquement par les secrets GitHub ; `.env`, `*.jks` et `*.keystore` ignorés par git ;
+  - version réduite par R8 (code et ressources inutilisés retirés), avec les règles qui protègent libsignal, appelé par son nom depuis la bibliothèque native ;
+  - chaque PR démarre aussi la version réduite sur émulateur : une règle R8 manquante se voit avant la fusion ;
+  - publication par tag `vX.Y.Z` : tests, démarrage sur émulateur, signature, vérification que l'APK n'est pas signé avec la clé de débogage, GitHub Release avec les APK et leurs empreintes SHA-256.
+
+> **Leçon.** La clé de signature ne se remplace pas : sa garde se décide avant la première version publique, pas après.
+
+### 23. Identifiant de 64 bits (issue #12)
+
+- **Constat.** L'identifiant court reprenait les 4 premiers octets de la clé, dont le premier vaut toujours 05 : 24 bits utiles. Fabriquer une clé au même identifiant qu'une autre personne prenait quelques secondes.
+- **Solution.**
+  - identifiant = 8 premiers octets du SHA-256 de la clé (64 bits), 16 caractères, affiché en groupes de 4 ;
+  - migration de la base (v6) : chaque identifiant recalculé depuis la clé stockée (contacts, messages, sessions Signal, notre identité) ; paquets déjà chiffrés jetés, messages non remis rechiffrés au démarrage ;
+  - un téléphone resté sur l'ancien format est détecté : notification pour lui partager la nouvelle version ;
+  - fait avant la première version publique : après, chaque utilisateur aurait dû refaire ses contacts.
+
+> **Leçon.** Un identifiant affiché n'est pas une preuve d'identité ; il doit au moins coûter cher à imiter, et la vérification en personne reste la vraie garantie.
+
+### 24. Premier essai à trois téléphones : la session jetée à tort
+
+- **Constat** (Tecno BG6i Android 13, Infinix X6531 Android 14, un troisième téléphone ; journaux de diagnostic des deux premiers). Découverte, sessions, accusés, vérification en un scan, nom transmis sans rescanner et modes batterie fonctionnent. Mais l'Infinix finit par ne plus rien déchiffrer du Tecno : « InvalidMessageException » en boucle.
+- **Cause.** Le renouvellement automatique de session ajouté en section 19 : un message de l'Infinix restait sans accusé parce que ses envois Bluetooth échouaient (signal à -89 dBm, une adresse refusée toutes les 30 s pendant 7 minutes). L'Infinix en concluait que la session était cassée et la jetait, toutes les 2 à 3 minutes ; le Tecno, lui, continuait d'écrire avec l'ancienne.
+- **Solution.**
+  - plus de renouvellement sur simple absence d'accusé ; c'est le destinataire, quand il n'arrive pas à déchiffrer, qui envoie une demande signée de nouvelle session (nouveau type de paquet), au plus une fois par minute ; l'expéditeur la vérifie avec la clé du contact, repart de ses dernières clés et rechiffre ce qui attend ;
+  - quand l'envoi direct vient d'échouer, le paquet part aussi par les relais au lieu de s'acharner sur une adresse qui ne répond pas ;
+  - journal : messages reçus notés, échecs d'envoi avec le nom de l'appareil ;
+  - « Relancer le mesh » appuyé plusieurs fois de suite ne relance qu'une fois.
+
+> **Leçon.** Un mécanisme de réparation automatique doit agir sur une preuve du problème (l'autre dit qu'il ne déchiffre pas), jamais sur un symptôme ambigu (un accusé qui tarde peut venir de la radio).
+
+### 25. Quelqu'un réinstalle Relay : un second contact apparaît
+
+- **Constat** (essai terrain). Après une désinstallation puis une réinstallation, la personne revient comme un nouveau contact ; l'ancien reste dans la liste.
+- **Cause.** Relay reconnaît un téléphone à sa clé, stockée dans l'application : désinstaller l'efface, réinstaller en crée une autre. Une mise à jour installée par-dessus garde les données. Relay ne doit pas fusionner seul deux clés différentes : n'importe qui pourrait prendre le nom de quelqu'un et récupérer sa conversation.
+- **Solution.**
+  - la fiche d'un contact signale un contact plus ancien au même nom : « C'est peut-être Koffi qui a réinstallé Relay ou changé de téléphone » ;
+  - regroupement sur confirmation : l'historique passe au nouveau contact, l'ancien disparaît ; la confiance ne se transmet pas, la nouvelle clé reste à vérifier en personne ;
+  - suppression d'un contact (messages, envois en attente, session).
+
+> **Leçon.** Quand la sécurité interdit de deviner, l'interface doit aider l'utilisateur à décider, en lui disant ce qu'elle ne peut pas garantir.
+
+### 26. Intégrité vérifiée à chaque saut, débit limité par appareil
+
+- **Constat.** Seul le destinataire vérifiait la signature d'un paquet : un relais faisait suivre un paquet falsifié, qui encombrait le réseau jusqu'au bout. Rien ne freinait un appareil qui en envoie des milliers (faux pairs, inondation).
+- **Solution.**
+  - chaque relais vérifie la signature quand il connaît la clé de l'expéditeur (contacts, clés diffusées) ; un paquet de clés porte sa propre clé et se vérifie toujours ; signature fausse = paquet jeté et noté au journal ; clé inconnue = paquet relayé, le destinataire vérifiera ;
+  - 60 paquets par minute au plus par expéditeur, hors paquets qui nous sont destinés ;
+  - 3 tests du routeur.
+- **Limite connue.** La signature couvre le contenu, pas l'en-tête (identifiant du paquet, destinataire) : un relais malveillant peut encore rejouer un paquet sous un autre identifiant ; la limite de débit en borne l'effet. Signer l'en-tête demandera une nouvelle version du format.
+
+> **Leçon.** Dans un réseau où chacun relaie pour les autres, chaque relais est un gardien : vérifier tard, c'est laisser l'abus voyager.
+
 ---
 
 ## Points ouverts
 
 | N° | Sujet | Pourquoi c'est important |
 |---|---|---|
-| #12 | L'identifiant court n'a que 3 octets utiles | Un attaquant peut fabriquer une clé qui affiche le même identifiant en quelques secondes ; seule la vérification par QR code protège vraiment |
 | — | Test à trois téléphones ou plus | Le relais à plusieurs sauts (bouche à oreille) n'a pas encore été essayé sur le terrain |
 
 ---
